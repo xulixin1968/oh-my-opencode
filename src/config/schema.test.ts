@@ -243,9 +243,9 @@ describe("AgentOverrideConfigSchema", () => {
 
     test("accepts both model and category (deprecated usage)", () => {
       // #given - category should take precedence at runtime, but both should validate
-      const config = { 
+      const config = {
         model: "openai/gpt-5.2",
-        category: "ultrabrain"
+        category: "ultrabrain",
       }
 
       // #when
@@ -263,9 +263,9 @@ describe("AgentOverrideConfigSchema", () => {
   describe("combined fields", () => {
     test("accepts category with skills", () => {
       // #given
-      const config = { 
+      const config = {
         category: "visual-engineering",
-        skills: ["frontend-ui-ux"]
+        skills: ["frontend-ui-ux"],
       }
 
       // #when
@@ -281,11 +281,11 @@ describe("AgentOverrideConfigSchema", () => {
 
     test("accepts category with skills and other fields", () => {
       // #given
-      const config = { 
+      const config = {
         category: "ultrabrain",
         skills: ["code-reviewer"],
         temperature: 0.3,
-        prompt_append: "Extra instructions"
+        prompt_append: "Extra instructions",
       }
 
       // #when
@@ -313,5 +313,41 @@ describe("BuiltinCategoryNameSchema", () => {
       const result = BuiltinCategoryNameSchema.safeParse(cat)
       expect(result.success).toBe(true)
     }
+  })
+})
+
+describe("agent overrides schema", () => {
+  test("should accept reasoningEffort on agent overrides", () => {
+    //#given
+    const config = {
+      agents: {
+        oracle: {
+          reasoningEffort: "xhigh",
+        },
+      },
+    }
+
+    //#when
+    const result = OhMyOpenCodeConfigSchema.safeParse(config)
+
+    //#then
+    expect(result.success).toBe(true)
+  })
+
+  test("should reject invalid reasoningEffort values", () => {
+    //#given
+    const config = {
+      agents: {
+        oracle: {
+          reasoningEffort: "ultra",
+        },
+      },
+    }
+
+    //#when
+    const result = OhMyOpenCodeConfigSchema.safeParse(config)
+
+    //#then
+    expect(result.success).toBe(false)
   })
 })

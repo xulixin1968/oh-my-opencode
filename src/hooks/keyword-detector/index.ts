@@ -22,7 +22,10 @@ export function createKeywordDetectorHook(ctx: PluginInput) {
       }
     ): Promise<void> => {
       const promptText = extractPromptText(output.parts)
-      let detectedKeywords = detectKeywordsWithType(removeCodeBlocks(promptText), input.agent)
+      let detectedKeywords = detectKeywordsWithType(removeCodeBlocks(promptText), {
+        agentName: input.agent,
+        model: input.model,
+      })
 
       if (detectedKeywords.length === 0) {
         return

@@ -142,10 +142,14 @@ export function createClaudeCodeHooksHook(
           return
         }
 
-        const keywordMessages: string[] = []
+        let detectedKeywords: ReturnType<typeof detectKeywordsWithType> = []
+        let keywordMessages: string[] = []
         if (!config.keywordDetectorDisabled) {
-          const detectedKeywords = detectKeywordsWithType(removeCodeBlocks(prompt), input.agent)
-          keywordMessages.push(...detectedKeywords.map((k) => k.message))
+          detectedKeywords = detectKeywordsWithType(removeCodeBlocks(prompt), {
+            agentName: input.agent,
+            model: input.model,
+          })
+          keywordMessages = detectedKeywords.map((k) => k.message)
 
           if (keywordMessages.length > 0) {
             log("[claude-code-hooks] Detected keywords", {

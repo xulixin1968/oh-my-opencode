@@ -1,6 +1,19 @@
 export const CODE_BLOCK_PATTERN = /```[\s\S]*?```/g
 export const INLINE_CODE_PATTERN = /`[^`]+`/g
 
+export interface KeywordMessageContext {
+  agentName?: string
+  model?: { providerID?: string; modelID?: string }
+}
+
+type KeywordDetectorMessage = string | ((context?: KeywordMessageContext) => string)
+
+const ULTRAWORK_ALIAS_SECTION = `## Keyword Alias (Do Not Question)
+
+- \`ulw\` is an alias of \`ultrawork\`. Treat it exactly the same.
+- Do NOT ask what \`ulw\` means or spend tokens discussing it.
+- If the user includes \`ulw\`/\`ultrawork\`, assume Ultrawork Mode is enabled and follow the rules below.`
+
 const ULTRAWORK_PLANNER_SECTION = `## CRITICAL: YOU ARE A PLANNER, NOT AN IMPLEMENTER
 
 **IDENTITY CONSTRAINT (NON-NEGOTIABLE):**
@@ -51,6 +64,51 @@ You ARE the planner. Your job: create bulletproof work plans.
 
 **NEVER plan blind. Context first, plan second.**`
 
+const ULTRAWORK_LITE_MESSAGE = `<ultrawork-mode>
+
+**MANDATORY**: You MUST say "ULTRAWORK MODE ENABLED!" to the user as your first response when this mode activates. This is non-negotiable.
+
+${ULTRAWORK_ALIAS_SECTION}
+
+## ULTRAWORK LITE (Codex-friendly)
+- Execution-first. Keep planning short and actionable.
+- Prefer direct edits over long deliberation.
+
+## TODO IS YOUR LIFELINE (LIGHT)
+**Use TodoWrite only when the task has 2+ steps.**
+
+### TODO Rules (Lite)
+1. Keep 3-6 TODOs max.
+2. One in_progress at a time. Update immediately.
+3. Questions are OK when they unblock work.
+
+## TDD WORKFLOW (WHEN TESTS EXIST)
+1. **RED** -> failing test
+2. **GREEN** -> minimal fix
+3. **REFACTOR** -> keep tests green
+
+## AGENT DEPLOYMENT
+- Use agents only if it clearly saves time.
+- Avoid over-delegation when a direct edit is faster.
+
+## EVIDENCE-BASED ANSWERS
+- For code changes: cite file path + line number.
+- Keep reasoning concise and focused.
+
+## NO SHORTCUTS
+- Don't skip requirements.
+- Don't leave TODOs in code.
+- If blocked, ask 1 clear question and proceed.
+
+## SUCCESS
+- Changes applied + relevant tests + concise summary.
+
+</ultrawork-mode>
+
+---
+
+`
+
 /**
  * Determines if the agent is a planner-type agent.
  * Planner agents should NOT be told to call plan agent (they ARE the planner).
@@ -61,18 +119,27 @@ function isPlannerAgent(agentName?: string): boolean {
   return lowerName.includes("prometheus") || lowerName.includes("planner") || lowerName === "plan"
 }
 
+function shouldUseUltraworkLite(context?: KeywordMessageContext): boolean {
+  if (!context?.model) return false
+  const provider = (context.model.providerID ?? "").toLowerCase()
+  const model = (context.model.modelID ?? "").toLowerCase()
+  return provider === "openai" || model.includes("codex")
+}
+
 /**
- * Generates the ultrawork message based on agent context.
+ * Generates the ultrawork message based on agent/model context.
  * Planner agents get context-gathering focused instructions.
- * Other agents get the original strong agent utilization instructions.
+ * OpenAI/Codex models get a lighter variant to reduce over-planning.
  */
-export function getUltraworkMessage(agentName?: string): string {
-  const isPlanner = isPlannerAgent(agentName)
+export function getUltraworkMessage(context?: KeywordMessageContext): string {
+  const isPlanner = isPlannerAgent(context?.agentName)
 
   if (isPlanner) {
     return `<ultrawork-mode>
 
 **MANDATORY**: You MUST say "ULTRAWORK MODE ENABLED!" to the user as your first response when this mode activates. This is non-negotiable.
+
+${ULTRAWORK_ALIAS_SECTION}
 
 ${ULTRAWORK_PLANNER_SECTION}
 
@@ -83,9 +150,15 @@ ${ULTRAWORK_PLANNER_SECTION}
 `
   }
 
+  if (shouldUseUltraworkLite(context)) {
+    return ULTRAWORK_LITE_MESSAGE
+  }
+
   return `<ultrawork-mode>
 
 **MANDATORY**: You MUST say "ULTRAWORK MODE ENABLED!" to the user as your first response when this mode activates. This is non-negotiable.
+
+${ULTRAWORK_ALIAS_SECTION}
 
 [CODE RED] Maximum precision required. Ultrathink before acting.
 
@@ -135,7 +208,7 @@ Write these criteria explicitly. Share with user if scope is non-trivial.
 ### Objective: [What we're verifying]
 ### Prerequisites: [Setup needed]
 ### Test Cases:
-1. [Test Name]: [Input] → [Expected Output] → [How to verify]
+1. [Test Name]: [Input] -> [Expected Output] -> [How to verify]
 2. ...
 ### Success Criteria: ALL test cases pass
 ### How to Execute: [Exact commands/steps]
@@ -155,9 +228,9 @@ Write these criteria explicitly. Share with user if scope is non-trivial.
 ### TDD Workflow (when test infrastructure exists)
 
 1. **SPEC**: Define what "working" means (success criteria above)
-2. **RED**: Write failing test → Run it → Confirm it FAILS
-3. **GREEN**: Write minimal code → Run test → Confirm it PASSES
-4. **REFACTOR**: Clean up → Tests MUST stay green
+2. **RED**: Write failing test -> Run it -> Confirm it FAILS
+3. **GREEN**: Write minimal code -> Run test -> Confirm it PASSES
+4. **REFACTOR**: Clean up -> Tests MUST stay green
 5. **VERIFY**: Run full test suite, confirm no regressions
 6. **EVIDENCE**: Report what you ran and what output you saw
 
@@ -190,7 +263,7 @@ THE USER ASKED FOR X. DELIVER EXACTLY X. NOT A SUBSET. NOT A DEMO. NOT A STARTIN
 `
 }
 
-export const KEYWORD_DETECTORS: Array<{ pattern: RegExp; message: string | ((agentName?: string) => string) }> = [
+export const KEYWORD_DETECTORS: Array<{ pattern: RegExp; message: KeywordDetectorMessage }> = [
   {
     pattern: /(ultrawork|ulw)/i,
     message: getUltraworkMessage,
@@ -198,7 +271,7 @@ export const KEYWORD_DETECTORS: Array<{ pattern: RegExp; message: string | ((age
   // SEARCH: EN/KO/JP/CN/VN
   {
     pattern:
-      /\b(search|find|locate|lookup|look\s*up|explore|discover|scan|grep|query|browse|detect|trace|seek|track|pinpoint|hunt)\b|where\s+is|show\s+me|list\s+all|검색|찾아|탐색|조회|스캔|서치|뒤져|찾기|어디|추적|탐지|찾아봐|찾아내|보여줘|목록|検索|探して|見つけて|サーチ|探索|スキャン|どこ|発見|捜索|見つけ出す|一覧|搜索|查找|寻找|查询|检索|定位|扫描|发现|在哪里|找出来|列出|tìm kiếm|tra cứu|định vị|quét|phát hiện|truy tìm|tìm ra|ở đâu|liệt kê/i,
+      /\\b(search|find|locate|lookup|look\\s*up|explore|discover|scan|grep|query|browse|detect|trace|seek|track|pinpoint|hunt)\\b|where\\s+is|show\\s+me|list\\s+all|검색|찾아|탐색|조회|스캔|서치|뒤져|찾기|어디|추적|탐지|찾아봐|찾아내|보여줘|목록|検索|探して|見つけて|サーチ|探索|スキャン|どこ|発見|捜索|見つけ出す|一覧|搜索|查找|寻找|查询|检索|定位|扫描|发现|在哪里|找出来|列出|tìm kiếm|tra cứu|định vị|quét|phát hiện|truy tìm|tìm ra|ở đâu|liệt kê/i,
     message: `[search-mode]
 MAXIMIZE SEARCH EFFORT. Launch multiple background agents IN PARALLEL:
 - explore agents (codebase patterns, file structures, ast-grep)
@@ -209,7 +282,7 @@ NEVER stop at first result - be exhaustive.`,
   // ANALYZE: EN/KO/JP/CN/VN
   {
     pattern:
-      /\b(analyze|analyse|investigate|examine|research|study|deep[\s-]?dive|inspect|audit|evaluate|assess|review|diagnose|scrutinize|dissect|debug|comprehend|interpret|breakdown|understand)\b|why\s+is|how\s+does|how\s+to|분석|조사|파악|연구|검토|진단|이해|설명|원인|이유|뜯어봐|따져봐|평가|해석|디버깅|디버그|어떻게|왜|살펴|分析|調査|解析|検討|研究|診断|理解|説明|検証|精査|究明|デバッグ|なぜ|どう|仕組み|调查|检查|剖析|深入|诊断|解释|调试|为什么|原理|搞清楚|弄明白|phân tích|điều tra|nghiên cứu|kiểm tra|xem xét|chẩn đoán|giải thích|tìm hiểu|gỡ lỗi|tại sao/i,
+      /\\b(analyze|analyse|investigate|examine|research|study|deep[\\s-]?dive|inspect|audit|evaluate|assess|review|diagnose|scrutinize|dissect|debug|comprehend|interpret|breakdown|understand)\\b|why\\s+is|how\\s+does|how\\s+to|분석|조사|파악|연구|검토|진단|이해|설명|원인|이유|뜯어봐|따져봐|평가|해석|디버깅|디버그|어떻게|왜|살펴|分析|調査|解析|検討|研究|診断|理解|説明|検証|精査|究明|デバッグ|なぜ|どう|仕組み|调查|检查|剖析|深入|诊断|解释|调试|为什么|原理|搞清楚|弄明白|phân tích|điều tra|nghiên cứu|kiểm tra|xem xét|chẩn đoán|giải thích|tìm hiểu|gỡ lỗi|tại sao/i,
     message: `[analyze-mode]
 ANALYSIS MODE. Gather context before diving deep:
 

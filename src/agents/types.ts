@@ -52,8 +52,10 @@ export interface AgentPromptMetadata {
   keyTrigger?: string
 }
 
+import { isGptModel as isGptModelImpl } from "./model-adapter"
+
 export function isGptModel(model: string): boolean {
-  return model.startsWith("openai/") || model.startsWith("github-copilot/gpt-")
+  return isGptModelImpl(model)
 }
 
 export type BuiltinAgentName =
